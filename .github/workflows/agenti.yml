@@ -1,0 +1,40 @@
+name: Agenti di controllo
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: agenti
+  cancel-in-progress: true
+jobs:
+  agenti:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Esegui gli agenti
+        run: |
+          rm -f report-agenti.json
+          for a in revisore-alimenti sicurezza rilascio sito-vivo; do node scripts/agenti/$a.js || true; done
+          node scripts/agenti/collaudatore.js || true
+      - name: Riepilogo
+        id: r
+        run: node scripts/agenti/riepilogo.js && echo "ok=1" >> "$GITHUB_OUTPUT" || echo "ok=0" >> "$GITHUB_OUTPUT"
+      - name: Apri o aggiorna la segnalazione se ci sono problemi gravi
+        if: steps.r.outputs.ok == '0'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          n=$(gh issue list --state open --label agenti --json number -q '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" --body-file report-agenti.md; else gh label create agenti --color B60205 2>/dev/null || true; gh issue create --title "Agenti: problemi trovati" --label agenti --body-file report-agenti.md; fi
+      - name: Chiudi la segnalazione se tutto è a posto
+        if: steps.r.outputs.ok == '1'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          n=$(gh issue list --state open --label agenti --json number -q '.[0].number')
+          [ -n "$n" ] && gh issue close "$n" --comment "Tutto a posto nell'ultimo controllo." || true
