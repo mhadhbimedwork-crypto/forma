@@ -30,9 +30,26 @@
   }
   function legacyRead() { if (!(AC.enabled && AC.me)) return null; try { const r = localStorage.getItem(KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
   let S = load(), syncT = null;
+  /* bozza della seduta: ogni serie compilata viene salvata subito, in due posti separati (profilo + copia di sicurezza), e ripristinata da sola se sparisce */
+  let lastKey = null;
+  const DBK = 'forgia.dbk.';
+  const dcells = d => d && d.data ? Object.keys(d.data).reduce((a, k) => a + (d.data[k] || []).filter(c => c && (c.done || c.reps != null || c.kg != null)).length, 0) : 0;
+  function draftBk(pr) { try { const d = pr && pr.draft; if (d && dcells(d)) localStorage.setItem(DBK + pr.id, JSON.stringify({ at: Date.now(), draft: d })); } catch (e) { } }
+  function draftBkClear(pr) { try { if (pr) localStorage.removeItem(DBK + pr.id); } catch (e) { } }
+  function draftRestore(pr) {
+    try {
+      if (!pr || !Array.isArray(pr.plans)) return false; const r = JSON.parse(localStorage.getItem(DBK + pr.id) || 'null');
+      if (!r || !r.draft || Date.now() - (r.at || 0) > 72 * 3600e3) return false; const d = r.draft;
+      if (pr.activePlan !== d.planId || !pr.plans.some(x => x.id === d.planId)) return false;
+      if ((pr.sessions || []).some(x => (x.at || 0) > r.at && x.planId === d.planId)) { draftBkClear(pr); return false; }
+      if (pr.draft && (pr.draft.planId !== d.planId || dcells(pr.draft) >= dcells(d))) return false;
+      pr.draft = d; return true;
+    } catch (e) { return false; }
+  }
   function save() {
-    if (AC.enabled && !AC.me) return;
-    mem = S; try { localStorage.setItem(keyNow(), JSON.stringify(S)); } catch (e) { /* senza storage resta in memoria */ }
+    if (AC.enabled && !AC.me) { try { if (lastKey && S && S.profiles && S.profiles.length) { localStorage.setItem(lastKey, JSON.stringify(S)); S.profiles.forEach(draftBk); } } catch (e) { } return; }
+    mem = S; lastKey = keyNow(); try { localStorage.setItem(keyNow(), JSON.stringify(S)); } catch (e) { /* senza storage resta in memoria */ }
+    draftBk(P());
     if (AC.enabled && AC.me) { lsSet(dkey(), String(Date.now())); updSync(); clearTimeout(syncT); syncT = setTimeout(syncUp, 4000); }
   }
   /* sincronizzazione: i dati restano sul telefono e partono da soli appena c'è rete; se un altro dispositivo ha scritto, le due copie si uniscono */
@@ -270,6 +287,7 @@
   }
   function apkBanner() { return NATIVE && ui.apkNew ? `<div class="msg tip" style="margin:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" role="status"><span style="flex:1;min-width:180px"><b>Nuova versione dell'app</b> disponibile. I tuoi dati restano.</span><button class="sm primary" data-act="apkInstall">Aggiorna app</button></div>` : ''; }
   function render() {
+    if (draftRestore(P())) { save(); toast('Seduta in corso ripristinata'); }
     const p = P(), g = gate(), staff = !!(X && X.showClients());
     if (p && AC.enabled && AC.me && AC.me.role === 'client' && !p._acct) p.rmOn = !!AC.me.rm_enabled;
     let body;
@@ -487,6 +505,20 @@
   /* --- tecniche della scheda: ruolo, recupero e carico suggerito per ogni serie --- */
   const early0 = (p, plan) => F.isReturning(p) && plan.source === 'generata' && (Date.now() - new Date(plan.createdAt)) / 864e5 < 28;
   const r25 = v => Math.round(v / 2.5) * 2.5;
+  /* peso che l'atleta VEDE nel campo (suggerito o della volta scorsa): è lo stesso che deve finire nella seduta salvata */
+  function shownKg(p, x, i, s, d) {
+    const c = (d.data[i] || [])[s] || {}; if (c.kg != null) return c.kg;
+    const si = setInfo(x, s, d.data[i]); if (si.kgHint != null) return si.kgHint;
+    const hist = histFor(p, x.exId), last = hist[hist.length - 1], prev = last && last.sets[s];
+    if (prev && prev.kg > 0) return prev.kg;
+    const pt = F.pctTarget(p, x), ptKg = pt && !pt.need ? pt.hi : null; return ptKg != null ? ptKg : undefined;
+  }
+  /* fissa nella serie il peso mostrato, se l'atleta non l'ha scritto a mano */
+  function lockKg(p, i, s) {
+    const d = p.draft, plan = planOf(p); if (!d || !plan) return; const x = plan.days[d.dayIdx].exercises[i]; if (!x) return;
+    d.data[i] = d.data[i] || []; while (d.data[i].length <= s) d.data[i].push({}); const c = d.data[i][s];
+    if (c.kg == null && !(x.unit === 'sec')) { const kv = shownKg(p, x, i, s, d); if (kv != null && kv > 0) c.kg = kv; }
+  }
   function setInfo(x, s, cur) {
     const t = x.tech || {}, o = { role: '', target: F.targetFor(x, s), rest: x.rest || 90, kgHint: null, max: false };
     const prevKg = (k) => { const v = parseFloat(((cur || [])[k] || {}).kg); return v > 0 ? v : null; };
@@ -561,7 +593,7 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
         const ps = pe0 && pe0.sets[s];
         const timed = x.unit === 'sec' || (e && e.unit === 'sec');
         rows.push(`<tr><td>${s + 1}</td><td class="mute">${si.role ? `<b style="color:var(--accent)">${esc(si.role)}</b><br>` : ''}${esc(si.target)}${si.rest ? `<br><span class="small">rec ${si.rest}s</span>` : ''}${ps ? `<br><span class="small prevline" title="Dati della volta scorsa (${pe0.date}), solo lettura">Scorsa ${pe0.date.slice(8, 10)}/${pe0.date.slice(5, 7)}: ${ps.kg ? fmt(ps.kg, 1) + ' kg × ' : ''}${ps.reps}${ps.rpe ? ' · ' + rpeTxt(ps.rpe) : ''}</span>` : ''}</td>
-          <td><input inputmode="decimal" data-set="${i}:${s}:kg" value="${cur.kg != null ? cur.kg : (si.kgHint != null ? si.kgHint : (prev && prev.kg != null ? prev.kg : (ptKg != null ? ptKg : '')))}" placeholder="${timed ? '—' : (ptKg != null ? ptKg : 'kg')}" aria-label="Peso serie ${s + 1}"></td>
+          <td><input inputmode="decimal" data-set="${i}:${s}:kg" value="${(() => { const kv = shownKg(p, x, i, s, d); return kv != null ? kv : ''; })()}" placeholder="${timed ? '—' : (ptKg != null ? ptKg : 'kg')}" aria-label="Peso serie ${s + 1}"></td>
           <td class="repcell"><button class="ghost sm" data-act="rep" data-i="${i}" data-s="${s}" data-d="-1" aria-label="Meno ripetizioni">−</button><input inputmode="numeric" data-set="${i}:${s}:reps" value="${cur.reps != null ? cur.reps : ''}" placeholder="${timed ? 'sec' : (repDefault(x, si) || 'rip')}" aria-label="${timed ? 'Secondi' : 'Ripetizioni'} serie ${s + 1}"><button class="ghost sm" data-act="rep" data-i="${i}" data-s="${s}" data-d="1" aria-label="Più ripetizioni">+</button></td>
           <td><input inputmode="decimal" data-set="${i}:${s}:rpe" value="${cur.rpe != null ? cur.rpe : ''}" placeholder="1-10" aria-label="Sforzo serie ${s + 1}"><div class="small mute rirt">${cur.rpe > 0 && cur.rpe <= 10 ? 'RIR ' + (Math.round((10 - cur.rpe) * 10) / 10) : ''}</div></td>
           <td><input type="checkbox" data-done="${i}:${s}" ${cur.done ? 'checked' : ''} aria-label="Serie ${s + 1} fatta"></td></tr>${whyRow(p, i, s, x, si, cur, ptKg)}`);
@@ -1630,7 +1662,7 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
     cancelSub() { ui.sub = null; render(); },
     genPlan() { const p = P(), pl = F.generatePlan(p); pl.title = 'Scheda su misura ' + F.todayISO(); p.plans.push(pl); p.activePlan = pl.id; save(); ui.sub = { type: 'plan', id: pl.id }; render(); toast('Scheda creata e attivata'); },
     importPlan() { ui.sub = { type: 'import', state: {} }; render(); },
-    offerYes(t) { const p = P(), x = p.plans.find(q => q.id === t.dataset.id); if (!x) return; if (p.draft && p.draft.planId !== x.id) { if (!confirm('Hai una seduta in corso con la scheda attuale: se attivi la nuova verrà scartata. Continuare?')) return; p.draft = null; } x.offer = false; p.activePlan = x.id; save(); render(); toast('Scheda attivata'); },
+    offerYes(t) { const p = P(), x = p.plans.find(q => q.id === t.dataset.id); if (!x) return; if (p.draft && p.draft.planId !== x.id) { if (!confirm('Hai una seduta in corso con la scheda attuale: se attivi la nuova verrà scartata. Continuare?')) return; draftBkClear(p); p.draft = null; } x.offer = false; p.activePlan = x.id; save(); render(); toast('Scheda attivata'); },
     offerNo(t) { const p = P(), x = p.plans.find(q => q.id === t.dataset.id); if (x) { x.offer = false; save(); render(); toast('Resta la scheda di prima. La nuova è tra le tue schede.'); } },
     inboxImport(t) { const m = (ui.inbox || []).find(x => String(x.id) === t.dataset.id); if (!m) return; const r = F.parseScheda(m.body); ui.sub = { type: 'import', state: { parsed: r, title: m.title, inboxId: m.id } }; render(); window.scrollTo(0, 0); },
     openPlan(t) { ui.sub = { type: 'plan', id: t.dataset.id }; render(); window.scrollTo(0, 0); },
@@ -1653,8 +1685,8 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
       fr.onload = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (er) { toast('Stampa non disponibile: usa "Scarica il testo"'); } setTimeout(() => fr.remove(), 60000); };
       document.body.appendChild(fr);
     },
-    activate(t) { const p = P(); p.activePlan = t.dataset.id; p.draft = null; save(); render(); toast('Scheda attivata'); },
-    delPlan(t) { const p = P(), pl = p.plans.find(x => x.id === t.dataset.id); if (!confirm(`Eliminare "${pl.title}"? Le sedute già registrate restano.`)) return; p.plans = p.plans.filter(x => x.id !== pl.id); if (pl.comp && !p.plans.some(x => x.comp)) { delete p.gara; delete p.garaPriv; } if (p.activePlan === pl.id) { p.activePlan = p.plans.length ? p.plans[p.plans.length - 1].id : null; p.draft = null; } save(); render(); },
+    activate(t) { const p = P(); p.activePlan = t.dataset.id; draftBkClear(p); p.draft = null; save(); render(); toast('Scheda attivata'); },
+    delPlan(t) { const p = P(), pl = p.plans.find(x => x.id === t.dataset.id); if (!confirm(`Eliminare "${pl.title}"? Le sedute già registrate restano.`)) return; p.plans = p.plans.filter(x => x.id !== pl.id); if (pl.comp && !p.plans.some(x => x.comp)) { delete p.gara; delete p.garaPriv; } if (p.activePlan === pl.id) { p.activePlan = p.plans.length ? p.plans[p.plans.length - 1].id : null; draftBkClear(p); p.draft = null; } save(); render(); },
     adapt(t) { const p = P(), pl = p.plans.find(x => x.id === t.dataset.id), n = adaptPlan(pl, p); p.plans.push(n); p.activePlan = n.id; save(); ui.sub = { type: 'plan', id: n.id }; render(); toast('Versione adattata creata e attivata'); },
     swap(t) { const p = P(), pl = p.plans.find(x => x.id === ui.sub.id), e = F.EXMAP[t.dataset.ex], x = pl.days[+t.dataset.d].exercises[+t.dataset.x]; Object.assign(x, { exId: e.id, name: e.name, unit: e.unit, repsInfo: undefined, reps: x.repsInfo ? '8-12' : x.reps, flags: [], note: '' }); save(); render(); },
     async rmEx(t) { if (!(await ask({ title: 'Togliere questo esercizio dalla scheda?', text: 'Le sedute già registrate restano.' }))) return; const p = P(), pl = p.plans.find(x => x.id === ui.sub.id); pl.days[+t.dataset.d].exercises.splice(+t.dataset.x, 1); save(); render(); },
@@ -1677,7 +1709,7 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
     garaHide() { const p = P(); if (p && p.gara) { p.gara.hide = true; save(); render(); } },
     bodyMode(t) { ui.bodyMode = t.dataset.m; render(); window.scrollTo(0, 0); },
     pickDay(t) { ui.pickDay = +t.dataset.day; render(); },
-    dropDraft() { if (!confirm('Scartare la seduta in corso? I dati inseriti non salvati andranno persi.')) return; P().draft = null; save(); render(); },
+    dropDraft() { if (!confirm('Scartare la seduta in corso? I dati inseriti non salvati andranno persi.')) return; draftBkClear(P()); P().draft = null; save(); render(); },
     pastSession(t) {
       const p = P(), plan = planOf(p); if (!plan || !plan.days.length) return;
       const date = ($('#pd_date') || {}).value, idx = +(($('#pd_day') || {}).value || 0);
@@ -1694,17 +1726,17 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
     sickClose() { ui.sick = false; render(); },
     sickLog() { const p = P(); p.symptoms = p.symptoms || []; p.symptoms.push({ date: F.todayISO(), at: new Date().toISOString() }); save(); ui.sick = false; render(); toast('Episodio registrato. Se si ripete, fai controllare cuore, pressione e glicemia dal medico.'); },
     pauseSession() { save(); ui.sub = null; render(); },
-    rep(t) { const p = P(), d = p.draft, i = +t.dataset.i, s = +t.dataset.s, plan = planOf(p), x = plan.days[d.dayIdx].exercises[i], si = setInfo(x, s, d.data[i]); d.data[i] = d.data[i] || []; while (d.data[i].length <= s) d.data[i].push({}); const c = d.data[i][s]; const base = c.reps != null ? c.reps : (+repDefault(x, si) || 0); c.reps = Math.max(0, base + (+t.dataset.d)); save(); render(); },
+    rep(t) { const p = P(), d = p.draft, i = +t.dataset.i, s = +t.dataset.s, plan = planOf(p), x = plan.days[d.dayIdx].exercises[i], si = setInfo(x, s, d.data[i]); d.data[i] = d.data[i] || []; while (d.data[i].length <= s) d.data[i].push({}); const c = d.data[i][s]; const base = c.reps != null ? c.reps : (+repDefault(x, si) || 0); c.reps = Math.max(0, base + (+t.dataset.d)); lockKg(p, i, s); save(); render(); },
     delSet(t) { const p = P(), d = p.draft, i = +t.dataset.i, plan = planOf(p), x = plan.days[d.dayIdx].exercises[i], n = setCount(d, i, x, early0(p, plan)); if (n <= 1) return; d.count = d.count || {}; d.count[i] = n - 1; d.data[i] = (d.data[i] || []).slice(0, n - 1); save(); render(); },
     emomGo(t) { emomStart(+t.dataset.i); },
     myoGo() { startTimer(15, 'Myo-reps: pausa', () => toast('Via: mini-serie da 3-5 rip')); },
     addSet(t) { const p = P(), d = p.draft, i = +t.dataset.i, plan = planOf(p), x = plan.days[d.dayIdx].exercises[i], n = setCount(d, i, x, early0(p, plan)); d.data[i] = d.data[i] || []; d.count = d.count || {}; d.count[i] = n + 1; while (d.data[i].length < n + 1) d.data[i].push({}); save(); render(); },
     finishSession() {
       const p = P(), plan = planOf(p), d = p.draft, day = plan.days[d.dayIdx];
-      const ex = day.exercises.map((x, i) => ({ exId: x.exId, name: x.name, sets: (d.data[i] || []).filter(s => s.done || s.reps != null).map(s => Object.assign({ kg: s.kg || 0, reps: s.reps || 0, rpe: s.rpe || null }, s.why ? { why: s.why, wz: s.wz || undefined, ws: s.ws || undefined, wl: s.wl || undefined } : {})) })).filter(e => e.sets.length);
+      const ex = day.exercises.map((x, i) => ({ exId: x.exId, name: x.name, sets: (d.data[i] || []).map((s, si) => ({ s, si })).filter(o => o.s.done || o.s.reps != null).map(({ s, si }) => Object.assign({ kg: s.kg != null ? s.kg : ((x.unit === 'sec' ? 0 : shownKg(p, x, i, si, d)) || 0), reps: s.reps || 0, rpe: s.rpe || null }, s.why ? { why: s.why, wz: s.wz || undefined, ws: s.ws || undefined, wl: s.wl || undefined } : {})) })).filter(e => e.sets.length);
       if (!ex.length) return toast('Annota almeno una serie');
       const sd = d.date && d.date <= F.todayISO() ? d.date : F.todayISO(), bw = parseFloat(($('#bw') || {}).value); if (bw > 20) { p.weights.push({ date: sd, kg: bw }); if (sd === F.todayISO()) p.weight = bw; }
-      p.sessions.push({ id: 's' + uid(), date: sd, at: Date.now(), planId: plan.id, dayName: day.name, ex }); p.sessions.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : (x.at || 0) - (y.at || 0)); p.draft = null; save(); ui.sub = null; ui.tab = 'prog'; clearInterval(ui.tick); ui.timer = null; render(); toast('Seduta salvata. Ottimo lavoro!');
+      draftBkClear(p); p.sessions.push({ id: 's' + uid(), date: sd, at: Date.now(), planId: plan.id, dayName: day.name, ex }); p.sessions.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : (x.at || 0) - (y.at || 0)); p.draft = null; save(); ui.sub = null; ui.tab = 'prog'; clearInterval(ui.tick); ui.timer = null; render(); toast('Seduta salvata. Ottimo lavoro!');
     },
     timerSound() { const m = soundMode(); S.settings.soundMode = m === 'end' ? 'tabata' : m === 'tabata' ? 'coach' : m === 'coach' ? 'off' : 'end'; S.settings.sound = S.settings.soundMode !== 'off'; save(); if (S.settings.soundMode === 'tabata' || S.settings.soundMode === 'coach') playStart(ui.timer ? ui.timer.label : ''); else playTick(3); if (ui.timer) tmUpdate(); const th = $('#timerHost'); if (th) th.innerHTML = timerBar(); },
     timerSub() { if (ui.timer) timerSet(ui.timer.left - 30); },
@@ -1925,7 +1957,7 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
     if (t.dataset.rm) { const v = parseFloat(String(t.value).replace(',', '.')); p.rm = p.rm || {}; if (v > 0) p.rm[t.dataset.rm] = v; else delete p.rm[t.dataset.rm]; save(); render(); return; }
     if (t.dataset.altpick != null) { const [gid, v] = t.dataset.altpick.split('|'), plan = planOf(p), dd = p.draft, ex = plan.days[dd.dayIdx].exercises; dd.use = dd.use || {}; ex.forEach((x, j) => { if (x.altGroup === gid) dd.use[j] = v === 'both' || +v === j; }); save(); render(); return; }
     if (t.dataset.altuse != null) { const d = p.draft, i = +t.dataset.altuse; d.use = d.use || {}; d.use[i] = t.checked; save(); render(); return; }
-    if (t.dataset.done) { const [i, s] = t.dataset.done.split(':').map(Number); const d = p.draft; d.data[i] = d.data[i] || []; while (d.data[i].length <= s) d.data[i].push({}); const c = d.data[i][s]; c.done = t.checked; if (!t.checked) whyLive(+i, +s); if (t.checked) { const plan = planOf(p), x = plan.days[d.dayIdx].exercises[i], si = setInfo(x, s, d.data[i]); if (c.reps == null) { const dv = +repDefault(x, si); if (dv) c.reps = dv; } if (c.kg == null && si.kgHint != null) c.kg = si.kgHint; if ((x.pct || (x.tech && x.tech.top && s === 0)) && c.kg > 0 && c.reps > 0 && c.reps <= 12) { const ev = F.e1rm(c.kg, c.reps); if (ev) toast('Massimale stimato ' + Math.round(ev) + ' kg: salvato nella tabella Massimali'); } save(); if (!(x.tech && x.tech.emom) && si.rest) startTimer(si.rest, si.rest <= 30 ? 'Pausa' : 'Recupero'); if (x.tech && (x.tech.top || x.tech.drop || c.reps != null)) { const y = window.scrollY; render(); window.scrollTo(0, y); } return; } save(); return; }
+    if (t.dataset.done) { const [i, s] = t.dataset.done.split(':').map(Number); const d = p.draft; d.data[i] = d.data[i] || []; while (d.data[i].length <= s) d.data[i].push({}); const c = d.data[i][s]; c.done = t.checked; if (!t.checked) whyLive(+i, +s); if (t.checked) { const plan = planOf(p), x = plan.days[d.dayIdx].exercises[i], si = setInfo(x, s, d.data[i]); if (c.reps == null) { const dv = +repDefault(x, si); if (dv) c.reps = dv; } if (c.kg == null) lockKg(p, +i, +s); if ((x.pct || (x.tech && x.tech.top && s === 0)) && c.kg > 0 && c.reps > 0 && c.reps <= 12) { const ev = F.e1rm(c.kg, c.reps); if (ev) toast('Massimale stimato ' + Math.round(ev) + ' kg: salvato nella tabella Massimali'); } save(); if (!(x.tech && x.tech.emom) && si.rest) startTimer(si.rest, si.rest <= 30 ? 'Pausa' : 'Recupero'); if (x.tech && (x.tech.top || x.tech.drop || c.reps != null)) { const y = window.scrollY; render(); window.scrollTo(0, y); } return; } save(); return; }
     if (t.dataset.edit) { const [di, xi, k] = t.dataset.edit.split(':'); const pl = p.plans.find(x => x.id === ui.sub.id), x = pl.days[+di].exercises[+xi]; if (k === 'sets') { x.sets = Math.max(1, Math.min(10, +t.value || 1)); x.setsEarly = Math.max(1, x.sets - 1); } else x.reps = t.value; save(); render(); return; }
     if (t.dataset.map) { if (!t.value) return; const [di, xi] = t.dataset.map.split(':'); const pl = p.plans.find(x => x.id === ui.sub.id), x = pl.days[+di].exercises[+xi], e2 = F.EXMAP[t.value]; x.exId = e2.id; x.unit = e2.unit; save(); render(); return; }
   });
@@ -1943,7 +1975,7 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
     if (t.id === 'pxQ') { ui.pxQ = t.value; const r = $('#pxRes'); if (r) r.innerHTML = pxResHtml(t.value); return; }
     if (t.classList && t.classList.contains('pxr')) { const v = +t.value, sd = t.dataset.sd, sv = $('#pxV' + sd); if (sv) sv.textContent = v; clearTimeout(t._d); t._d = setTimeout(async () => { if (v === 0 && F.pxCur(p).some(e => e.s === t.dataset.s && e.sd === sd)) { if (!(await pxRemove(p, t.dataset.s, [sd], F.pxLabel({ s: t.dataset.s, sd })))) { render(); return; } render(); return; } const tm = ui.pxTmp || {}, ex = {}; if (tm.ty) ex.ty = tm.ty; if (tm.wh) ex.wh = tm.wh; ui.msgs = F.pxSet(p, t.dataset.s, sd, v, ex); save(); render(); }, 350); return; }
     if (t.id === 'painR') { const v = +t.value; $('#painV').textContent = v; clearTimeout(t._d); t._d = setTimeout(() => setPain(t.dataset.zone, v), 350); return; }
-    if (t.dataset.set) { const [i, s, k] = t.dataset.set.split(':'); const d = p.draft; d.data[+i] = d.data[+i] || []; while (d.data[+i].length <= +s) d.data[+i].push({}); const raw = t.value.replace(',', '.'); d.data[+i][+s][k] = raw === '' ? undefined : parseFloat(raw); if (k === 'rpe') { const rt = t.parentNode.querySelector('.rirt'), rv = d.data[+i][+s][k]; if (rt) rt.textContent = rv > 0 && rv <= 10 ? 'RIR ' + (Math.round((10 - rv) * 10) / 10) : ''; } if (isNaN(d.data[+i][+s][k])) d.data[+i][+s][k] = undefined; save(); whyLive(+i, +s); }
+    if (t.dataset.set) { const [i, s, k] = t.dataset.set.split(':'); const d = p.draft; d.data[+i] = d.data[+i] || []; while (d.data[+i].length <= +s) d.data[+i].push({}); const raw = t.value.replace(',', '.'); d.data[+i][+s][k] = raw === '' ? undefined : parseFloat(raw); if (k === 'rpe') { const rt = t.parentNode.querySelector('.rirt'), rv = d.data[+i][+s][k]; if (rt) rt.textContent = rv > 0 && rv <= 10 ? 'RIR ' + (Math.round((10 - rv) * 10) / 10) : ''; } if (isNaN(d.data[+i][+s][k])) d.data[+i][+s][k] = undefined; if (k !== 'kg' && d.data[+i][+s][k] != null) lockKg(p, +i, +s); save(); whyLive(+i, +s); }
   });
 
   /* ---------- area allenatore, sviluppatore, account ---------- */
@@ -2006,6 +2038,8 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
   Object.assign(act, X.acts);
   G = F.mountGara({ P, save, render, toast, esc, ui, lineChart, planOf, pastCard });
   Object.assign(act, G.acts);
+  const flushDraft = () => { try { const p = P(); if (p && p.draft) { draftBk(p); localStorage.setItem(lastKey || keyNow(), JSON.stringify(S)); } } catch (e) { } };
+  window.addEventListener('pagehide', flushDraft); document.addEventListener('visibilitychange', () => { if (document.hidden) flushDraft(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && AC.enabled && AC.me) { clearTimeout(syncT); syncUp(); } });
   /* console amministratore: disconnessione automatica dopo 15 minuti di inattività */
   { let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) hid = Date.now(); else if (hid && Date.now() - hid > 120000 && AC.enabled && AC.me && bio.ok && bio.id && !(AC.imp && AC.imp()) && !ui.locked) { ui.locked = true; render(); } }); }
