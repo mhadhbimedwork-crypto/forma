@@ -1,8 +1,9 @@
 {
   "version": "1.50.0",
-  "build": 148,
+  "build": 149,
   "date": "2026-11-30",
   "notes": [
+    "Sicurezza: protezione contro l'apertura dell'app dentro siti altrui, database con accessi più chiusi, controlli automatici ogni 6 ore sul sito e sul codice.",
     "Allenamento: ogni serie che compili o spunti «fatto» viene salvata subito (anche in una copia di sicurezza) e, se esci dalla scheda o l'app si chiude, la seduta in corso si ripristina da sola. Il peso mostrato (quello dell'ultima volta) ora viene salvato davvero, non più come 0.",
     "Aggiornamenti dell'app Android: ora la firma è fissa e le nuove versioni si installano da sole sopra a quella attuale, con un tocco su «Aggiorna app» (compare in alto quando c'è una versione nuova, anche mentre usi l'app). Se hai una versione installata prima di oggi, l'app ti guida una sola volta nel passaggio (backup, disinstalla, installa).",
     "Icona aggiornata: logo FORGIA GYM ben centrato e più grande su fondo nero.",

@@ -1,3 +1,5 @@
+/* © FORGIA GYM – tutti i diritti riservati. Vietata la copia o il riuso senza permesso scritto. */
+;(function(){try{if(window.top!==window.self){window.top.location=window.self.location;}}catch(e){document.documentElement.innerHTML="";}})();
 /* Lingue: riconosce la lingua del dispositivo, la fa confermare o cambiare, e traduce l'interfaccia.
    L'app resta scritta in italiano: i dizionari (i18n-xx.js) associano ogni frase italiana alla sua traduzione.
    Frasi non presenti nel dizionario restano in italiano. Lingua scelta in localStorage «forgia.lang». */
