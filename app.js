@@ -1434,6 +1434,37 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
     try { const r = await fetch(S.settings.aiUrl.replace(/\/$/, '') + '/api/' + kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); if (!r.ok) throw new Error(r.status); return await r.json(); }
     catch (e) { toast('Server IA non raggiungibile.'); return null; }
   }
+  /* finestre di conferma dentro l'app: i popup del telefono mostrano l'indirizzo del sito, queste no */
+  class NeedAsk { constructor(kind, msg, def) { this.kind = kind; this.msg = msg; this.def = def; } }
+  let askCtx = null; const nativeConfirm = window.confirm.bind(window), nativePrompt = window.prompt.bind(window);
+  window.confirm = msg => { if (!askCtx) return nativeConfirm(msg); const k = 'c|' + msg; if (askCtx.ok.has(k)) return askCtx.ok.get(k); throw new NeedAsk('confirm', String(msg)); };
+  window.prompt = (msg, def) => { if (!askCtx) return nativePrompt(msg, def); const k = 'p|' + msg; if (askCtx.ok.has(k)) return askCtx.ok.get(k); throw new NeedAsk('prompt', String(msg), def == null ? '' : String(def)); };
+  window.alert = msg => { askDlg({ kind: 'alert', msg: String(msg) }, () => { }); };
+  function askDlg(q, done) {
+    const old = document.getElementById('askDlg'); if (old) old.remove();
+    const w = document.createElement('div'); w.className = 'dlg'; w.id = 'askDlg'; w.setAttribute('role', 'alertdialog'); w.setAttribute('aria-modal', 'true');
+    const box = document.createElement('div'); box.className = 'dlgbox'; const m = document.createElement('div'); m.style.whiteSpace = 'pre-line'; m.style.margin = '4px 0 12px'; m.textContent = q.msg; box.appendChild(m);
+    let inp = null; if (q.kind === 'prompt') { inp = document.createElement('input'); inp.type = 'text'; inp.value = q.def || ''; inp.style.width = '100%'; inp.style.marginBottom = '12px'; inp.autocomplete = 'off'; box.appendChild(inp); }
+    const row = document.createElement('div'); row.className = 'row'; row.style.justifyContent = 'flex-end'; row.style.gap = '8px';
+    const close = v => { w.remove(); done(v); };
+    if (q.kind !== 'alert') { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = 'Annulla'; b.onclick = () => close(null); row.appendChild(b); }
+    const ok = document.createElement('button'); ok.className = 'primary'; ok.textContent = q.kind === 'alert' ? 'Ok' : 'Conferma'; ok.onclick = () => close(q.kind === 'prompt' ? inp.value : true); row.appendChild(ok);
+    box.appendChild(row); w.appendChild(box); document.body.appendChild(w); (inp || ok).focus();
+  }
+  function runAct(fn, t, e, ok) {
+    ok = ok || new Map();
+    const need = ex => {
+      if (!(ex instanceof NeedAsk)) throw ex;
+      askDlg({ kind: ex.kind, msg: ex.msg, def: ex.def }, v => {
+        if (v === null || v === false) { if (t && t.type === 'checkbox') t.checked = !t.checked; return; }
+        ok.set((ex.kind === 'prompt' ? 'p|' : 'c|') + ex.msg, ex.kind === 'prompt' ? v : true); runAct(fn, t, e, ok);
+      });
+    };
+    let r; askCtx = { ok };
+    try { r = fn(t, e); } catch (ex) { askCtx = null; return need(ex); }
+    askCtx = null;
+    if (r && typeof r.then === 'function') r.catch(ex => need(ex));
+  }
   const act = {
     dDay(t) { ui.diet.skip = {}; const d = new Date(ui.diet.date + 'T12:00:00'); d.setDate(d.getDate() + +t.dataset.d); ui.diet.date = d.toISOString().slice(0, 10); ui.diet.addTo = null; ui.diet.pick = null; render(); },
     dAddFood(t) { const D = ui.diet; D.addTo = +t.dataset.m; D.pick = null; D.open = D.open || {}; D.open[D.addTo] = true; render(); setTimeout(() => { const e = $('#dq'); if (e) { e.focus(); e.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }, 60); },
@@ -1909,7 +1940,7 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
   document.addEventListener('click', e => {
     const reg = e.target.closest('.reg.hit');
     if (reg && ui.tab === 'body' && !ui.sub) { ui.zone = reg.dataset.zone; ui.pxSel = null; ui.msgs = []; render(); const c = document.querySelector('#painR'); if (c) c.scrollIntoView({ block: 'nearest' }); return; }
-    const t = e.target.closest('[data-act]'); if (t && act[t.dataset.act]) act[t.dataset.act](t, e);
+    const t = e.target.closest('[data-act]'); if (t && act[t.dataset.act]) runAct(act[t.dataset.act], t, e);
   });
   document.addEventListener('submit', e => {
     if (e.target.dataset && e.target.dataset.gform && G && G.onSubmit(e.target)) { e.preventDefault(); return; }
