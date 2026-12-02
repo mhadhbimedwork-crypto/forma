@@ -959,13 +959,28 @@
         <div class="card"><h2>Registro accessi</h2>${(dev.log || []).map(l => `<div class="small" style="border-top:1px solid var(--line);padding:4px 0"><span class="mute">${esc(String(l.at).slice(0, 16).replace('T', ' '))}</span> ${esc(l.action)}${l.detail && l.detail.username ? ' · ' + esc(l.detail.username) : ''}</div>`).join('') || '<p class="mute small">Vuoto.</p>'}</div>
         <div class="card"><h2>Impostazioni remote</h2><p class="mute small" style="margin-top:0">Valori letti da tutti gli utenti (es. messaggio di manutenzione) senza pubblicare una nuova versione.</p>
           ${(dev.cfg || []).map(k => `<div class="small" style="padding:3px 0"><b>${esc(k.key)}</b>: ${esc(JSON.stringify(k.value))}</div>`).join('')}
-          <div class="row" style="margin-top:6px"><input id="cfgK" placeholder="chiave" style="width:35%"><input id="cfgV" placeholder='valore JSON, es. "testo"' class="grow"><button class="sm" data-act="devCfg">Salva</button></div></div>` : `<div class="card"><h2>Server</h2><p class="small">Nessun server collegato: l'app lavora solo sul dispositivo. Per attivarlo segui <code>server/supabase/README.md</code> e inserisci indirizzo e chiave pubblica in <code>gym-config.json</code>.</p></div>`}`;
+          <div class="row" style="margin-top:6px"><input id="cfgK" placeholder="chiave" style="width:35%"><input id="cfgV" placeholder='valore JSON, es. "testo"' class="grow"><button class="sm" data-act="devCfg">Salva</button></div></div>
+        <div class="card"><h2>✦ Assistente IA esercizi</h2><p class="mute small" style="margin-top:0">Corregge alias ed esercizi non riconosciuti. Usa Claude Haiku: consuma pochi token e risponde subito.</p>
+          <textarea id="aiProblem" rows="3" placeholder='Es. "Affondo bulgaro singolo su panca" non viene riconosciuto nelle schede di tre coach' style="width:100%;box-sizing:border-box;margin-bottom:6px;resize:vertical"></textarea>
+          <div class="row" style="gap:6px"><button class="sm primary" data-act="aiExercise" ${dev.aiBusy ? 'disabled' : ''}>${dev.aiBusy ? 'Analisi…' : 'Analizza con IA'}</button></div>
+          ${dev.aiResult ? `<div class="msg" style="margin-top:8px;white-space:pre-wrap;font-size:.85em">${esc(dev.aiResult)}</div>` : ''}
+          ${dev.aiErr ? `<div class="msg danger small" style="margin-top:8px">${esc(dev.aiErr)}</div>` : ''}</div>` : `<div class="card"><h2>Server</h2><p class="small">Nessun server collegato: l'app lavora solo sul dispositivo. Per attivarlo segui <code>server/supabase/README.md</code> e inserisci indirizzo e chiave pubblica in <code>gym-config.json</code>.</p></div>`}`;
     };
     acts.devBack = () => { ui.sub = null; ui.tab = 'me'; c.render(); };
     acts.devReload = () => { ui.dev = {}; c.render(); };
     acts.devDiag = async () => { const st = S(), txt = JSON.stringify({ app: F.VERSION, server: A.enabled, role: A.me && A.me.role, profiles: st.profiles.length, sessions: st.profiles.reduce((a, p) => a + (p.sessions || []).length, 0), ua: navigator.userAgent, at: new Date().toISOString() }, null, 1); try { await navigator.clipboard.writeText(txt); toast('Diagnostica copiata'); } catch (e) { toast('Copia non riuscita'); } };
     acts.devExportAll = () => exportXlsx(X.clients(), 'Tutti_i_dati');
     acts.devCfg = async () => { const k = $v('cfgK'), v = $v('cfgV'); if (!k) return; let val; try { val = JSON.parse(v); } catch (e) { val = v; } try { await A.setConfig(k, val); ui.dev = {}; c.render(); toast('Salvato'); } catch (e) { toast('Non riuscito: ' + e.message); } };
+    acts.aiExercise = async () => {
+      const dev = ui.dev = ui.dev || {}, prob = $v('aiProblem').trim();
+      if (!prob) { toast('Scrivi prima il problema da analizzare'); return; }
+      dev.aiBusy = true; dev.aiResult = ''; dev.aiErr = ''; c.render();
+      try {
+        const r = await A.aiExercise(prob);
+        dev.aiResult = r.suggestion || '(nessuna risposta)';
+      } catch (e) { dev.aiErr = e.message; }
+      dev.aiBusy = false; c.render();
+    };
     const $v = id => (document.getElementById(id) || {}).value || '';
 
     /* ---------- menù profili in alto (account, profili collegati, creazione profili) ---------- */

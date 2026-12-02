@@ -180,6 +180,7 @@
   A.listGyms = () => rest('gyms?select=id,name,active,created_at&order=name');
   A.createGym = o => admin(Object.assign({ action: 'create_gym' }, o));
   A.renameGym = (gym_id, name) => api('/functions/v1/rename-gym', { method: 'POST', body: JSON.stringify({ gym_id, name }) });
+  A.aiExercise = (problem, exerciseSnippet) => api('/functions/v1/ai-exercise', { method: 'POST', body: JSON.stringify({ problem, exerciseSnippet: exerciseSnippet || null }) });
   A.setGymActive = (gym_id, active) => admin({ action: 'set_gym_active', gym_id, active });
   A.backupNow = uid => admin({ action: 'backup_now', user_id: uid }).then(r => r.backup);
   A.mfaReset = uid => admin({ action:'mfa_reset', user_id: uid });
