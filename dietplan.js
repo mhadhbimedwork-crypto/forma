@@ -253,7 +253,7 @@
   F.PLAN_NOTICE = 'FORGIA GYM non crea né consiglia diete: registra ciò che mangi e trascrive il piano che ti ha dato il tuo professionista. Per qualsiasi dubbio su alimentazione, patologie o terapie rivolgiti a lui o al tuo medico.';
 
   /* Avvertenze e responsabilità (da far rivedere a un legale prima della pubblicazione sugli store) */
-  F.LEGAL_VERSION = '2026-11-c';
+  F.LEGAL_VERSION = '2026-12-a';
   F.LEGAL = [
     ['Cos\'è quest\'app', 'È uno strumento di registrazione e di calcolo: tiene il diario degli allenamenti e dei pasti, trascrive i piani che l\'utente inserisce o importa e ne calcola i valori da tabelle e dati. Non è un servizio medico, dietetico, nutrizionale, fisioterapico o di allenamento personale e non instaura alcun rapporto professionale con chi la sviluppa o la pubblica. Non crea, non consiglia, non prescrive e non modifica diete o programmi di allenamento. È fornita così com\'è, senza garanzie di accuratezza, completezza, continuità o idoneità a uno scopo particolare.'],
     ['Chi è responsabile', 'Di come usa l\'app, di ciò che mangia e di come si allena è responsabile l\'utente. Dei piani alimentari è responsabile il professionista abilitato che li ha scritti (nutrizionista, dietista o medico); dei programmi di allenamento l\'allenatore o il coach che li ha scritti; di ciò che un professionista inserisce, misura o interpreta è responsabile quel professionista. L\'app si limita a trascrivere e calcolare ciò che l\'utente o il suo professionista inseriscono.'],

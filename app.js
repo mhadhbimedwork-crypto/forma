@@ -248,7 +248,7 @@
         ${AC.enabled ? X.menuBtn() : `<select id="profSel" aria-label="Cambia profilo">${opts}</select><button class="sm" data-act="newProfile" aria-label="Nuovo profilo">+</button>`}</div></header>`;
   }
   function nav() {
-    const t = [['home', 'Oggi', ICON.home], ...(AC.modules() === 'diet' ? [] : [['plan', 'Scheda', ICON.plan]]), ...(AC.modules() === 'train' ? [] : [['diet', 'Dieta', ICON.diet]]), ['body', 'Corpo', ICON.body], ['prog', 'Progressi', ICON.chart], ...(X ? X.tabs(ICON) : []), ...((G && P() && G.gate(P(), planOf(P()))) ? [G.tab(ICON)] : []), ['me', 'Profilo', ICON.user]].filter(x => P() || ['clients', 'me', 'gyms', 'team', 'nutri'].includes(x[0]));
+    const t = [['home', 'Oggi', ICON.home], ...(secOk('plan') ? [['plan', 'Scheda', ICON.plan]] : []), ...(secOk('diet') ? [['diet', 'Dieta', ICON.diet]] : []), ...(secOk('body') ? [['body', 'Corpo', ICON.body]] : []), ...(secOk('prog') ? [['prog', 'Progressi', ICON.chart]] : []), ...(X ? X.tabs(ICON) : []), ...((G && P() && AC.feat('gara') && G.gate(P(), planOf(P()))) ? [G.tab(ICON)] : []), ['me', 'Profilo', ICON.user]].filter(x => P() || ['clients', 'me', 'gyms', 'team', 'nutri'].includes(x[0]));
     return `<nav class="tabs" aria-label="Sezioni">${t.map(([k, l, i]) => `<button data-act="tab" data-tab="${k}" class="${ui.tab === k && !ui.sub ? 'on' : ''}" ${ui.tab === k ? 'aria-current="page"' : ''}>${i}${l}</button>`).join('')}</nav>`;
   }
   /* --- sblocco con impronta / Face ID (WebAuthn): vale solo su questo dispositivo --- */
@@ -286,6 +286,8 @@
     return null;
   }
   function apkBanner() { return NATIVE && ui.apkNew ? `<div class="msg tip" style="margin:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" role="status"><span style="flex:1;min-width:180px"><b>Nuova versione dell'app</b> disponibile. I tuoi dati restano.</span><button class="sm primary" data-act="apkInstall">Aggiorna app</button></div>` : ''; }
+  /* sezione visibile? dipende dal piano della palestra, dalle scelte dell'amministratore e dai «servizi attivi» del cliente */
+  const secOk = k => AC.feat(k) && !(k === 'plan' && AC.modules() === 'diet') && !(k === 'diet' && AC.modules() === 'train');
   function render() {
     if (draftRestore(P())) { save(); toast('Seduta in corso ripristinata'); }
     const p = P(), g = gate(), staff = !!(X && X.showClients());
@@ -293,7 +295,7 @@
     let body;
     if (g) { $('#app').innerHTML = `<header class="top"><div class="brandrow">${GYM ? `<img class="gymlogo" src="icons/gym/mark.png" alt="${esc(BRAND)}">` : `<img class="applogo" src="icons/logo.png" alt="${esc(BRAND)}">`}</div></header><main>${g}</main>`; return; }
     if (!p && staff && !ui.sub && !['clients', 'me', 'gyms', 'team', 'nutri'].includes(ui.tab)) ui.tab = X.homeTab();
-    if (!ui.sub && ((ui.tab === 'diet' && AC.modules() === 'train') || (ui.tab === 'plan' && AC.modules() === 'diet'))) ui.tab = 'home';
+    if (!ui.sub && ['plan', 'diet', 'body', 'prog'].includes(ui.tab) && !secOk(ui.tab)) ui.tab = 'home';
     const XV = X ? Object.assign({}, X.views) : {};
     if (!p && !(ui.sub && ['profile', 'client', 'newClient', 'dev', 'gym', 'newGym'].includes(ui.sub.type)) && !(staff && ['clients', 'me', 'gyms', 'team', 'nutri'].includes(ui.tab) && !ui.sub)) body = viewWelcome();
     else if (ui.sub) body = ({ profile: viewProfileForm, plan: viewPlanDetail, sent: viewSent, session: viewSession, editSession: viewEditSession, import: viewImport, recipe: viewRecipe, planrev: viewPlanRev, dietsent: viewDietSent, client: XV.client, newClient: XV.newClient, dev: XV.dev, gym: XV.gym, newGym: XV.newGym }[ui.sub.type] || (() => ''))();
@@ -499,7 +501,7 @@
       <p class="mute small">Acqua: ~${fmt(c.water, 1)} l · Sonno: ${c.minor ? '8-10' : '7-9'} ore</p></div>`}
       <div class="card"><h2>Analisi dell'andamento</h2><div class="msg ${adv.kind}">${esc(adv.text)}</div>
       ${pains.length ? `<h3>Dolori segnalati <span class="mute small">· tocca per modificare, ✕ per togliere</span></h3><div class="row" style="flex-wrap:wrap;gap:6px">${painChips(p)}</div>` : ''}
-      <div class="row wrap" style="margin-top:10px">${GYM ? '' : '<button class="sm" data-act="askAI">Chiedi all\'analista IA</button>'}<span class="mute small">${done} sedute registrate</span></div><div id="aiOut"></div></div>`;
+      <div class="row wrap" style="margin-top:10px">${GYM || !AC.feat('ai') ? '' : '<button class="sm" data-act="askAI">Chiedi all\'analista IA</button>'}<span class="mute small">${done} sedute registrate</span></div><div id="aiOut"></div></div>`;
   }
 
   /* --- tecniche della scheda: ruolo, recupero e carico suggerito per ogni serie --- */
@@ -906,8 +908,7 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
   function legalCard() {
     const ok = S.settings.legal === F.LEGAL_VERSION;
     return `<div class="card"><h2>Avvertenze e privacy</h2><p class="small mute" style="margin:0">${esc(LEGAL_SHORT)}</p>${ok && S.settings.legalAt ? `<p class="mute small" style="margin:6px 0 0">Accettate il ${esc(S.settings.legalAt)}.</p>` : ''}
-      <p class="small" style="margin:8px 0 0"><a href="avvertenze.html" target="_blank" rel="noopener">Avvertenze e responsabilità</a> · <a href="privacy.html" target="_blank" rel="noopener">Informativa privacy completa</a></p>
-      <label class="row" style="gap:8px;margin-top:10px;align-items:flex-start"><input type="checkbox" data-act="devShare" ${S.settings.devShare ? 'checked' : ''} style="width:auto;margin-top:4px"><span class="small">Consento allo sviluppatore di vedere i miei dati per manutenzione, aggiornamenti e miglioramenti. Puoi toglierlo quando vuoi.</span></label></div>`;
+      <p class="small" style="margin:8px 0 0"><a href="avvertenze.html" target="_blank" rel="noopener">Avvertenze e responsabilità</a> · <a href="privacy.html" target="_blank" rel="noopener">Informativa privacy completa</a></p></div>`;
   }
   /* --- dieta inviata dal nutrizionista: il cliente la legge (testo identico + versione digitale) e sceglie se attivarla --- */
   const dietOf = m => { try { const d = JSON.parse(m.body); return d && d.plan ? d : null; } catch (e) { return null; } };
@@ -1606,7 +1607,6 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
     async nlRevoke(t) { if (!(await ask({ title: 'Revocare il collegamento con il nutrizionista?', text: 'Non potrà più vedere i tuoi dati. I dati che ha già scritto restano nella sua scheda.' }))) return; try { await AC._rest('nutri_links?id=eq.' + t.dataset.id, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'revoked', scope_diary: false, scope_training: false, decided_at: new Date().toISOString() }) }); await loadNutriLinks(); pushDiary(); toast('Collegamento revocato'); render(); } catch (e) { toast(e.message); } },
     dietOpt(t) { S.settings.dietOpt = t.dataset.v === 'nutri' ? 'nutri' : 'self'; S.settings.dietOptAt = F.todayISO(); save(); render(); window.scrollTo(0, 0); },
     dietOff() { if (!confirm('Disattivare la sezione Dieta? I dati inseriti restano salvati nel tuo dispositivo e nel backup su file.')) return; S.settings.dietOpt = null; save(); ui.tab = 'home'; render(); },
-    devShare(el) { S.settings.devShare = !!el.checked; S.settings.devShareAt = F.todayISO(); save(); toast(S.settings.devShare ? 'Consenso attivato' : 'Consenso tolto'); },
     legalOk() { const c = $('#legalChk'); if (!c || !c.checked) return toast('Spunta la casella per continuare'); S.settings.legal = F.LEGAL_VERSION; S.settings.legalAt = F.todayISO(); save(); render(); window.scrollTo(0, 0); },
     async pvParse() {
       const t = ($('#pvText').value || '').trim(); if (t.length < 5) return toast('Incolla il testo del piano');
@@ -2070,6 +2070,7 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
   G = F.mountGara({ P, save, render, toast, esc, ui, lineChart, planOf, pastCard });
   Object.assign(act, G.acts);
   const flushDraft = () => { try { const p = P(); if (p && p.draft) { draftBk(p); localStorage.setItem(lastKey || keyNow(), JSON.stringify(S)); } } catch (e) { } };
+  { const fr = () => { if (AC.enabled && AC.me && AC.me.role === 'client' && !document.hidden) AC.refreshFeat().then(ch => { if (ch) render(); }); }; setInterval(fr, 5 * 60 * 1000); document.addEventListener('visibilitychange', fr); setTimeout(fr, 4000); }
   window.addEventListener('pagehide', flushDraft); document.addEventListener('visibilitychange', () => { if (document.hidden) flushDraft(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && AC.enabled && AC.me) { clearTimeout(syncT); syncUp(); } });
   /* console amministratore: disconnessione automatica dopo 15 minuti di inattività */

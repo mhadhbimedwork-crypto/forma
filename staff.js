@@ -844,6 +844,57 @@
         <p class="mute small" style="margin-bottom:0">Crei la palestra insieme al suo allenatore principale. Poi è lui a creare allenatori e clienti.</p></div>
         ${dashGyms()}${dashCoaches()}${nutriCard()}`;
     };
+    /* ---- piani, limiti e sezioni dell'app (per palestra e per singolo cliente) ---- */
+    const PL = () => ui.planCat || { features: [], plans: [] };
+    const ensurePlans = () => { if (ui.planCat || ui.planBusy || !(A.enabled && A.me)) return; ui.planBusy = true; A.plans().then(v => { ui.planCat = v; ui.planBusy = false; c.render(); }).catch(() => { ui.planBusy = false; }); };
+    const gymById = gid => A.me.role === 'admin' ? (ui.gyms || []).find(x => x.id === gid) : A.gym;
+    const planOfG = g => g && g.plan ? PL().plans.find(p => p.id === g.plan) || null : null;
+    const gymEff = (g, k) => { const pl = planOfG(g); let v = pl ? pl.features.includes(k) : true; const o = (g && g.features) || {}; if (o[k] !== undefined) v = !!o[k]; return v; };
+    const userEff = (g, a, k) => { const o = (a && a.features) || {}; return o[k] !== undefined ? !!o[k] : gymEff(g, k); };
+    const PER = { month: 'Mensile', semester: 'Semestrale', year: 'Annuale' }, PM = { month: 1, semester: 6, year: 12 };
+    const addMonths = (iso, n) => { const d = new Date((iso || new Date().toISOString().slice(0, 10)) + 'T12:00:00'); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 10); };
+    const planPrice = (pl, per) => pl ? ({ month: pl.m, semester: pl.s, year: pl.y })[per] : null;
+    function featRows(g, canOutside) {
+      return PL().features.map(f => { const on = gymEff(g, f.k), pl = planOfG(g), out = pl && !pl.features.includes(f.k);
+        return `<div class="row" style="gap:8px;border-top:1px solid var(--line);padding:6px 0"><div class="grow small">${esc(f.l)}${out ? ' <span class="chip">fuori piano</span>' : ''}</div><button class="sm ${on ? 'primary' : ''}" data-act="gymFeat" data-g="${esc(g.id)}" data-k="${f.k}" data-on="${on ? 0 : 1}"${!on && out && !canOutside ? ' disabled' : ''}>${on ? 'Attiva' : 'Spenta'}</button></div>`; }).join('');
+    }
+    function planCard(g) {
+      ensurePlans(); const cat = PL(); if (!cat.plans.length) return '<div class="gd-card" style="margin-top:12px"><h3>Piano e sezioni</h3><p class="mute small">Caricamento…</p></div>';
+      const d = ui.planDraft && ui.planDraft.gid === g.id ? ui.planDraft : (ui.planDraft = { gid: g.id, plan: g.plan || '', period: g.plan_period || 'year', until: g.plan_until || '' });
+      const cl = (ui.accts || []).filter(x => x.gym_id === g.id && x.role === 'client' && x.active).length, pl = cat.plans.find(p => p.id === d.plan), saved = planOfG(g);
+      const chip = (v, l, cur, act, attr) => `<button class="sm ${cur === v ? 'primary' : ''}" data-act="${act}" ${attr}="${esc(v)}">${l}</button>`;
+      const pr = planPrice(pl, d.period);
+      return `<div class="gd-card" style="margin-top:12px"><h3>Piano e sezioni</h3>
+        <p class="small mute" style="margin:0 0 6px">${saved ? `Piano attuale: <b>${esc(saved.name)}</b> · ${esc(PER[g.plan_period] || '')}${g.plan_until ? ' · fino al ' + dIt(g.plan_until) : ''} · atleti attivi <b>${cl}</b> su ${saved.max_clients}` : `Nessun piano: tutte le sezioni sono libere e senza limiti (atleti attivi ${cl}).`}</p>
+        <div class="row wrap" style="gap:6px">${chip('', 'Nessun piano', d.plan, 'planPick', 'data-p')}${cat.plans.map(p => chip(p.id, esc(p.name), d.plan, 'planPick', 'data-p')).join('')}</div>
+        ${pl ? `<div class="small" style="margin:8px 0 4px">Fino a <b>${pl.max_clients}</b> atleti attivi · include: ${esc(pl.features.map(k => (cat.features.find(f => f.k === k) || {}).l || k).join(', '))}</div>
+        <div class="row wrap" style="gap:6px">${['month', 'semester', 'year'].map(k => chip(k, PER[k] + ' · € ' + planPrice(pl, k), d.period, 'planPeriod', 'data-pe')).join('')}</div>
+        <label for="pl_until">Scadenza</label><input id="pl_until" type="date" value="${esc(d.until || '')}">
+        <p class="mute small" style="margin:6px 0 0">Equivale a € ${(pr / PM[d.period]).toFixed(2).replace('.', ',')} al mese.</p>` : ''}
+        <div class="row wrap" style="gap:8px;margin-top:10px"><button class="primary" data-act="planSave" data-id="${esc(g.id)}">Salva piano</button>${pl ? `<button class="sm" data-act="planRenew" data-id="${esc(g.id)}">Rinnova di ${PER[d.period].toLowerCase()}</button><button class="sm" data-act="planBill" data-id="${esc(g.id)}">Imposta l'importo nel Pagamento</button>` : ''}</div>
+        <h3 style="margin:14px 0 4px">Sezioni per tutti i clienti</h3>${featRows(g, true)}
+        <p class="mute small" style="margin:8px 0 0">Spegnendo una sezione tutti i clienti della palestra smettono di vederla entro pochi minuti; le scelte fatte sul singolo cliente su quella sezione vengono azzerate. I dati restano salvati. Il limite di atleti blocca la creazione di nuovi clienti oltre il massimo.</p></div>`;
+    }
+    function teamFeatCard() {
+      const g = A.gym; if (!g) return ''; ensurePlans(); if (!PL().features.length) return '';
+      const pl = planOfG(g);
+      return `<div class="gd-card" style="margin-bottom:12px"><h3>Sezioni dei clienti</h3><p class="small mute" style="margin:0 0 6px">${pl ? `Piano <b>${esc(pl.name)}</b>${g.plan_until ? ' · fino al ' + dIt(g.plan_until) : ''}. ` : ''}Attiva o spegni una sezione per tutti i tuoi clienti con un tocco. Per un solo cliente apri la sua scheda.</p>${featRows(g, false)}</div>`;
+    }
+    function userFeatBlock(a) {
+      if (!a || a.role !== 'client') return ''; ensurePlans(); const cat = PL(); if (!cat.features.length) return '';
+      const g = gymById(a.gym_id), own = a.features || {}, hasOwn = Object.keys(own).length > 0;
+      return `<label>Sezioni visibili a questo cliente</label>${cat.features.map(f => { const on = userEff(g, a, f.k), custom = own[f.k] !== undefined;
+        return `<div class="row" style="gap:8px;border-top:1px solid var(--line);padding:5px 0"><div class="grow small">${esc(f.l)}${custom ? ' <span class="chip">solo per lui</span>' : ''}</div><button class="sm ${on ? 'primary' : ''}" data-act="userFeat" data-u="${esc(a.id)}" data-k="${f.k}" data-on="${on ? 0 : 1}">${on ? 'Attiva' : 'Spenta'}</button></div>`; }).join('')}${hasOwn ? `<button class="sm" style="margin-top:6px" data-act="userFeatReset" data-u="${esc(a.id)}">Torna alle impostazioni della palestra</button>` : ''}`;
+    }
+    const featDone = async () => { try { await A.refreshGym(); } catch (e) { } try { await loadClients(); } catch (e) { } await reload(); };
+    acts.gymFeat = async t => { try { await A.setFeatures('gym', t.dataset.g, { [t.dataset.k]: t.dataset.on === '1' }); toast('Sezione aggiornata'); await featDone(); } catch (e) { toast('Non riuscito: ' + e.message); } };
+    acts.userFeat = async t => { try { await A.setFeatures('user', t.dataset.u, { [t.dataset.k]: t.dataset.on === '1' }); toast('Sezione aggiornata'); await featDone(); } catch (e) { toast('Non riuscito: ' + e.message); } };
+    acts.userFeatReset = async t => { try { await A.clearFeatures('user', t.dataset.u, PL().features.map(f => f.k)); toast('Ora segue la palestra'); await featDone(); } catch (e) { toast('Non riuscito: ' + e.message); } };
+    acts.planPick = t => { const d = ui.planDraft; if (!d) return; d.plan = t.dataset.p; if (d.plan && !d.until) d.until = addMonths(null, PM[d.period]); c.render(); };
+    acts.planPeriod = t => { const d = ui.planDraft; if (!d) return; d.period = t.dataset.pe; d.until = addMonths(null, PM[d.period]); c.render(); };
+    acts.planSave = async t => { const d = ui.planDraft; if (!d) return; const u = document.getElementById('pl_until'); if (u) d.until = u.value; try { await A.setGymPlan(t.dataset.id, d.plan || null, d.period, d.until || null); toast('Piano salvato'); ui.planDraft = null; await reload(); } catch (e) { toast('Non salvato: ' + e.message); } };
+    acts.planRenew = async t => { const d = ui.planDraft, g = (ui.gyms || []).find(x => x.id === t.dataset.id); if (!d || !g) return; const base = g.plan_until && g.plan_until > new Date().toISOString().slice(0, 10) ? g.plan_until : null; d.until = addMonths(base, PM[d.period]); try { await A.setGymPlan(g.id, d.plan, d.period, d.until); toast('Rinnovato fino al ' + dIt(d.until)); ui.planDraft = null; await reload(); } catch (e) { toast('Non salvato: ' + e.message); } };
+    acts.planBill = async t => { const d = ui.planDraft, pl = d && PL().plans.find(p => p.id === d.plan); if (!pl) return; const price = Math.round(planPrice(pl, d.period) / PM[d.period] * 100) / 100; try { await A.billingSet('gym', t.dataset.id, { mode: 'paid', price, trial_until: null, note: 'Piano ' + pl.name + ' ' + (PER[d.period] || '').toLowerCase() }); bl().loaded = false; toast('Importo mensile impostato: € ' + price); c.render(); } catch (e) { toast('Non salvato: ' + e.message); } };
     views.gym = function () {
       X.ensureAdmin(); X.ensureClients(); const g = (ui.gyms || []).find(x => x.id === ui.sub.id); if (!g) return `<div class="row"><button class="ghost" data-act="gymBack">← Palestre</button></div><p class="mute">Caricamento…</p>`;
       const k = gymStats(g), ord = { head: 0, coach: 1, nutri: 1, client: 2 };
@@ -880,6 +931,7 @@
       X.ensureAdmin(); const r = A.me.role; let h = '';
       if (r !== 'coach') { const cs = (ui.accts || []).filter(x => x.gym_id === a.gym_id && (x.role === 'coach' || x.role === 'head') && x.active); if (cs.length) h += `<label for="asg">Allenatore assegnato</label><select id="asg" data-asg="${esc(p._uid)}">${cs.map(x => `<option value="${x.id}" ${x.id === a.coach_id ? 'selected' : ''}>${esc(x.full_name)}</option>`).join('')}</select>`; }
       h += `<label for="mod">Servizi attivi</label><select id="mod" data-mod="${esc(p._uid)}">${[['both', 'Allenamento e dieta'], ['train', 'Solo allenamento'], ['diet', 'Solo dieta']].map(([v, l]) => `<option value="${v}" ${(a.modules || 'both') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+      h += userFeatBlock(a);
       if (r === 'admin') h += `<div class="msg small" style="margin:8px 0">Ripristino dati su richiesta della palestra: serve il blocco di sicurezza sbloccato (Profilo → Console).</div><label class="btn sm" style="margin:0 0 8px;display:inline-flex">Ripristina da file .json<input type="file" id="rstFile" data-id="${esc(p._uid)}" accept=".json" hidden></label>`;
       return h;
     }
@@ -1230,6 +1282,7 @@
         <div class="gd-kpis">${gKpi('users', s.cl.length, 'Clienti', '#ffb020')}${gKpi('user', s.co.length, 'Allenatori', '#2fd6a0')}${gKpi('food', s.nu.length, 'Nutrizionisti', '#a78bfa')}${gKpi('trend', s.act30, 'Attivi 30 gg', '#3b9dff')}</div>
         <div class="gd-card" style="margin-top:12px"><h3>Nome della palestra</h3><div class="row wrap" style="gap:8px"><input id="gymNm" value="${esc(g.name)}" maxlength="80" aria-label="Nome della palestra" style="flex:1;min-width:180px"><button class="sm primary" data-act="gymRename" data-id="${esc(g.id)}">Salva nome</button></div><p class="mute small" style="margin:8px 0 0">Il nuovo nome compare subito per tutti gli account della palestra (all'apertura dell'app), nelle liste, nelle recensioni e nelle prossime esportazioni. Le copie di sicurezza già salvate restano com'erano.</p></div>
         <div class="gd-card" style="margin-top:12px"><h3>Pagamento della palestra</h3>${billPanel('gym', g.id)}<p class="mute small" style="margin:8px 0 0">Disattivando la palestra nessuno dei suoi account può entrare. I dati restano.</p></div>
+        ${planCard(g)}
         <h2 class="gd-h2">Team (${tm.length})</h2><div class="gd-card">${tm.slice().sort((a, b) => (ord[a.role] ?? 9) - (ord[b.role] ?? 9) || a.full_name.localeCompare(b.full_name)).map(acctRow).join('') || '<p class="mute small">Nessun account del team.</p>'}</div>
         <h2 class="gd-h2">Clienti in ordine di iscrizione (${s.cl.length})</h2><div class="gd-card" style="padding:0">${gTable('gcl', CL_COLS, rows)}</div></div>`;
     };
@@ -1311,7 +1364,7 @@
         const s = gStat(g, 0), a = gAcc();
         return `<div class="gd">${gHead('Team', g.name)}${ui.admErr ? `<div class="msg danger small">${esc(ui.admErr)}</div>` : ''}${gLoading()}
           <div class="row wrap" style="gap:8px;margin-bottom:12px"><button class="sm primary" data-act="coachNew">+ Nuovo allenatore</button><button class="sm primary" data-act="nutriNew">+ Nuovo nutrizionista</button><button class="sm" data-act="gymReload">Aggiorna</button></div>
-          <div class="gd-kpis">${gKpi('user', a.filter(x => x.role === 'coach').length, 'Allenatori', '#2fd6a0')}${gKpi('food', nutriList().length, 'Nutrizionisti', '#a78bfa')}${gKpi('users', s.cl.length, 'Clienti', '#ffb020')}${gKpi('trend', s.act30, 'Attivi 30 gg', '#3b9dff')}</div>${teamPanel(s)}</div>`;
+          <div class="gd-kpis">${gKpi('user', a.filter(x => x.role === 'coach').length, 'Allenatori', '#2fd6a0')}${gKpi('food', nutriList().length, 'Nutrizionisti', '#a78bfa')}${gKpi('users', s.cl.length, 'Clienti', '#ffb020')}${gKpi('trend', s.act30, 'Attivi 30 gg', '#3b9dff')}</div>${teamFeatCard()}${teamPanel(s)}</div>`;
       }
       if (!isAdm() || ui.sub) return _vTeam.apply(this, arguments);
       X.ensureAdmin(); ensureBill();

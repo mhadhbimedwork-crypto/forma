@@ -53,9 +53,10 @@
     if (!rows.length || !rows[0].active) { A.noteBlocked(); tok = null; store(); throw new Error('account non attivo'); }
     if (A.mode === 'admin' && rows[0].role !== 'admin') { tok = null; store(); throw new Error('Accesso non consentito da questo indirizzo'); }
     A.me = rows[0]; A.gym = null;
-    if (A.me.gym_id) { try { A.gym = (await rest('gyms?id=eq.' + A.me.gym_id + '&select=id,name,active'))[0] || null; } catch (e) { } }
+    if (A.me.gym_id) { try { A.gym = (await rest('gyms?id=eq.' + A.me.gym_id + '&select=id,name,active,plan,plan_period,plan_until,features'))[0] || null; } catch (e) { } }
     A.needMfa = A.me.role === 'admin' && A.aal() !== 'aal2';
     if (!A.needMfa && !imp && A.me.role !== 'admin' && A.aal() !== 'aal2') { try { A.needMfa = (await rest('rpc/mfa_required', { method: 'POST', body: '{}' })) === true; } catch (e) { if (!e.offline) A.needMfa = true; } }   // l'amministratore decide per ruolo chi deve avere la verifica a due passaggi
+    try { A.me.feat = await rest('rpc/my_features', { method: 'POST', body: '{}' }); } catch (e) { /* offline: restano le ultime sezioni note */ }
     A.offlineBoot = false; cacheMe();
     if (!imp || imp.own) rest('rpc/touch_seen', { method: 'POST', body: '{}' }).catch(() => { });   // ultimo accesso (non quando un amministratore guarda il profilo di un altro)
     return A.me;
@@ -173,11 +174,11 @@
 
   /* ---- area staff ---- */
   A.listClients = async function () {
-    const rows = await rest('client_data?select=user_id,updated_at,version,data,profile:profiles!client_data_user_id_fkey(id,username,full_name,role,birth,active,coach_id,gym_id,must_change_password,rm_enabled,modules)');
+    const rows = await rest('client_data?select=user_id,updated_at,version,data,profile:profiles!client_data_user_id_fkey(id,username,full_name,role,birth,active,coach_id,gym_id,must_change_password,rm_enabled,modules,features)');
     return rows.filter(r => r.profile && r.profile.role === 'client').map(r => Object.assign({}, r.data, { _uid: r.user_id, _updated: r.updated_at, _acct: r.profile, rmOn: !!r.profile.rm_enabled }));
   };
-  A.listAccounts = () => rest('profiles?select=id,username,full_name,role,birth,active,coach_id,gym_id,can_see_all,is_nutri,modules,must_change_password,created_at,last_seen&order=created_at.desc');
-  A.listGyms = () => rest('gyms?select=id,name,active,created_at&order=name');
+  A.listAccounts = () => rest('profiles?select=id,username,full_name,role,birth,active,coach_id,gym_id,can_see_all,is_nutri,modules,features,must_change_password,created_at,last_seen&order=created_at.desc');
+  A.listGyms = () => rest('gyms?select=id,name,active,created_at,plan,plan_period,plan_until,features&order=name');
   A.createGym = o => admin(Object.assign({ action: 'create_gym' }, o));
   A.renameGym = (gym_id, name) => api('/functions/v1/rename-gym', { method: 'POST', body: JSON.stringify({ gym_id, name }) });
   A.setGymActive = (gym_id, active) => admin({ action: 'set_gym_active', gym_id, active });
@@ -188,6 +189,14 @@
   A.addRole = (uid, add) => admin({ action: 'add_role', user_id: uid, add });
   A.setNutri = (uid, is_nutri) => admin({ action: 'set_nutri', user_id: uid, is_nutri });
   A.isNutri = () => !!(A.me && (A.me.role === 'nutri' || A.me.is_nutri));
+  /* sezioni dell'app: per palestra (tutti i clienti) o per singolo cliente; il piano della palestra decide cosa è incluso */
+  A.refreshGym = async () => { if (A.me && A.me.gym_id && A.me.role !== 'admin') { try { A.gym = (await rest('gyms?id=eq.' + A.me.gym_id + '&select=id,name,active,plan,plan_period,plan_until,features'))[0] || A.gym; } catch (e) { } } };
+  A.feat = k => !(A.enabled && A.me && A.me.role === 'client' && A.me.feat && A.me.feat[k] === false);
+  A.refreshFeat = async () => { if (!(A.enabled && A.me && A.me.role === 'client')) return false; try { const f = await rest('rpc/my_features', { method: 'POST', body: '{}' }), ch = JSON.stringify(f) !== JSON.stringify(A.me.feat || {}); A.me.feat = f; if (ch) cacheMe(); return ch; } catch (e) { return false; } };
+  A.setFeatures = (kind, target, feats) => rest('rpc/set_features', { method: 'POST', body: JSON.stringify({ kind, target, feats }) });
+  A.clearFeatures = (kind, target, keys) => rest('rpc/clear_features', { method: 'POST', body: JSON.stringify({ kind, target, keys }) });
+  A.setGymPlan = (gym, plan, period, until) => rest('rpc/set_gym_plan', { method: 'POST', body: JSON.stringify({ gym, p_plan: plan || null, p_period: period || null, p_until: until || null }) });
+  A.plans = async () => { const r = await rest('app_config?key=eq.plans&select=value'); return (r && r[0] && r[0].value) || { features: [], plans: [] }; };
   A.setModules = (uid, modules) => admin({ action: 'set_modules', user_id: uid, modules });
   /** Servizi attivi del cliente che ha fatto l'accesso: 'train' | 'diet' | 'both' (staff e modalità senza server: sempre 'both'). */
   A.modules = () => (A.enabled && A.me && A.me.role === 'client' && ['train', 'diet'].includes(A.me.modules)) ? A.me.modules : 'both';

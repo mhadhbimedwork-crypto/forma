@@ -1,8 +1,10 @@
 {
-  "version": "1.50.0",
-  "build": 150,
-  "date": "2026-12-01",
+  "version": "1.51.0",
+  "build": 151,
+  "date": "2026-12-02",
   "notes": [
+    "Piani e sezioni: da amministratore puoi assegnare a ogni palestra un piano (mensile, semestrale o annuale, con scadenza e limite di atleti) e attivare o spegnere ogni sezione (scheda, dieta, corpo, progressi, gara, assistente) per tutta la palestra o per un singolo cliente, con un tocco. Il cliente non la vede più entro pochi minuti; i dati restano salvati. I responsabili possono farlo per i propri clienti.",
+    "Privacy: tolta la spunta «consenti allo sviluppatore di vedere i dati»; l'informativa ora spiega com'è davvero (accesso di assistenza protetto e registrato). Alla prima apertura va riaccettata.",
     "Conferme e avvisi ora compaiono dentro l'app (senza l'indirizzo del sito in alto, come quando scarti una seduta o elimini qualcosa).",
     "Sicurezza: protezione contro l'apertura dell'app dentro siti altrui, database con accessi più chiusi, controlli automatici ogni 6 ore sul sito e sul codice.",
     "Allenamento: ogni serie che compili o spunti «fatto» viene salvata subito (anche in una copia di sicurezza) e, se esci dalla scheda o l'app si chiude, la seduta in corso si ripristina da sola. Il peso mostrato (quello dell'ultima volta) ora viene salvato davvero, non più come 0.",
