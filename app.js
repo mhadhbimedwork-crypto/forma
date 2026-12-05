@@ -2015,6 +2015,7 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
       try { const ids = await AC.listOwn(); if (!ids.length) throw new Error('Nessun profilo atleta collegato al tuo account: collegalo da FORGIA GYM (Accessi rapidi → ★).'); await AC.impersonate(ids[0], ''); }
       catch (e) { AC.signOut(); onSignOut(); ui.authErr = e.message; return render(); }
     }
+    resetScope();
     ui.busy = false; ui.authErr = ''; S = load(); ui.sub = null; ui.tab = AC.staff() ? X.homeTab() : 'home'; ui.cl = null; ui.clLoaded = false; ui.dev = {}; ui.inbox = []; ui.diets = [];
     const imp = AC.imp && AC.imp();
     if (AC.me.role === 'client' && !imp && S.profiles.length > 1) { const m = S.profiles.find(isMine); if (m) S.active = m.id; }
@@ -2064,7 +2065,9 @@ if (!on) return ch + `<div class="card" style="opacity:.75">${altBar}<b>${esc(x.
     ui.inbox = left;
     if (done.length) { save(); toast('Hai ricevuto una nuova scheda: ' + done[done.length - 1]); }
   }
-  function onSignOut() { S = emptyState(); mem = null; ui.sub = null; ui.tab = 'home'; ui.consent = undefined; ui.cl = null; ui.clLoaded = false; ui.inbox = []; ui.diets = []; render(); }
+  /* ogni cambio di account (accesso, uscita, ingresso nel profilo di un altro) azzera gli elenchi di palestre e account dell'utente precedente: non devono mai passare a chi entra dopo */
+  function resetScope() { ['gyms', 'accts', 'own', 'planCat', 'planDraft', 'bill', 'lens', 'dash', 'dev'].forEach(k => { ui[k] = undefined; }); ui.admLoaded = false; ui.admBusy = false; ui.planBusy = false; ui.clBusy = false; ui.dev = {}; }
+  function onSignOut() { resetScope(); S = emptyState(); mem = null; ui.sub = null; ui.tab = 'home'; ui.consent = undefined; ui.cl = null; ui.clLoaded = false; ui.inbox = []; ui.diets = []; render(); }
   const X = F.mountExtras({ S: () => S, P, save, render, toast, esc, ui, fmt, lineChart, onSignIn, onSignOut });
   Object.assign(act, X.acts);
   G = F.mountGara({ P, save, render, toast, esc, ui, lineChart, planOf, pastCard });

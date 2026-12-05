@@ -193,7 +193,7 @@
     const lsg = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, lss = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
     async function loadClients() {
       try {
-        ui.cl = await A.listClients(); ui.clErr = null; ui.clStale = null;
+        ui.cl = await A.listClients(); if (A.me && A.me.role !== 'admin' && A.me.gym_id) ui.cl = ui.cl.filter(p => !p._acct || p._acct.gym_id === A.me.gym_id); ui.clErr = null; ui.clStale = null;
         try { ui.own = await A.listOwn(); } catch (e) { ui.own = ui.own || []; }
         if (F.kvSet && A.me) F.kvSet('cache.cl.' + A.me.id, { at: Date.now(), cl: ui.cl, own: ui.own || [] });
       } catch (e) {
@@ -690,7 +690,7 @@
     };
 
     /* ---------- palestre, team, account (amministratore e allenatore principale) ---------- */
-    async function loadAdmin() { try { ui.gyms = await A.listGyms(); ui.accts = await A.listAccounts(); try { ui.own = await A.listOwn(); } catch (e2) { ui.own = ui.own || []; } ui.admErr = null; } catch (e) { ui.admErr = e.message; } ui.admLoaded = true; }
+    async function loadAdmin() { try { ui.gyms = await A.listGyms(); ui.accts = await A.listAccounts(); if (!(A.me && A.me.role === 'admin')) { const gid = A.me && A.me.gym_id; ui.gyms = (ui.gyms || []).filter(g => g.id === gid); ui.accts = (ui.accts || []).filter(x => x.gym_id === gid || x.id === (A.me && A.me.id)); } try { ui.own = await A.listOwn(); } catch (e2) { ui.own = ui.own || []; } ui.admErr = null; } catch (e) { ui.admErr = e.message; } ui.admLoaded = true; }
     X.ensureAdmin = function () { if (A.enabled && !ui.admLoaded && !ui.admBusy) { ui.admBusy = true; loadAdmin().then(() => { ui.admBusy = false; c.render(); }); } };
     const rl = r => esc(A.roles[r] || r);
     const reload = async () => { ui.admLoaded = false; ui.admBusy = false; await loadAdmin(); c.render(); };
