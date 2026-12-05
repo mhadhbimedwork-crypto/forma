@@ -191,9 +191,13 @@
 
     /* ---------- area allenatore ---------- */
     const lsg = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, lss = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+    /* chiave della sessione in uso: una risposta arrivata dopo un cambio di account (es. dall'amministratore al responsabile) viene scartata */
+    const sessKey = () => (A.me ? A.me.id : '') + '|' + (A.imp && A.imp() ? A.imp().uid : '');
+    const scopeGym = () => A.me && A.me.gym_id && (A.me.role !== 'admin' || (A.imp && A.imp())) ? A.me.gym_id : null;
     async function loadClients() {
+      const sk = sessKey();
       try {
-        ui.cl = await A.listClients(); if (A.me && A.me.role !== 'admin' && A.me.gym_id) ui.cl = ui.cl.filter(p => !p._acct || p._acct.gym_id === A.me.gym_id); ui.clErr = null; ui.clStale = null;
+        const got = await A.listClients(); if (sk !== sessKey()) return; ui.cl = got; { const gid = scopeGym(); if (gid) ui.cl = ui.cl.filter(p => p._acct && p._acct.gym_id === gid); } ui.clErr = null; ui.clStale = null;
         try { ui.own = await A.listOwn(); } catch (e) { ui.own = ui.own || []; }
         if (F.kvSet && A.me) F.kvSet('cache.cl.' + A.me.id, { at: Date.now(), cl: ui.cl, own: ui.own || [] });
       } catch (e) {
@@ -691,7 +695,7 @@
     };
 
     /* ---------- palestre, team, account (amministratore e allenatore principale) ---------- */
-    async function loadAdmin() { try { ui.gyms = await A.listGyms(); ui.accts = await A.listAccounts(); if (!(A.me && A.me.role === 'admin') || (A.imp && A.imp())) { const gid = A.me && A.me.gym_id; ui.gyms = (ui.gyms || []).filter(g => g.id === gid); ui.accts = (ui.accts || []).filter(x => x.gym_id === gid || x.id === (A.me && A.me.id)); } try { ui.own = await A.listOwn(); } catch (e2) { ui.own = ui.own || []; } ui.admErr = null; } catch (e) { ui.admErr = e.message; } ui.admLoaded = true; }
+    async function loadAdmin() { const sk = sessKey(); try { const gy = await A.listGyms(), ac = await A.listAccounts(); if (sk !== sessKey()) return; ui.gyms = gy; ui.accts = ac; if (!(A.me && A.me.role === 'admin') || (A.imp && A.imp())) { const gid = A.me && A.me.gym_id; ui.gyms = (ui.gyms || []).filter(g => g.id === gid); ui.accts = (ui.accts || []).filter(x => x.gym_id === gid || x.id === (A.me && A.me.id)); } try { ui.own = await A.listOwn(); } catch (e2) { ui.own = ui.own || []; } ui.admErr = null; } catch (e) { ui.admErr = e.message; } ui.admLoaded = true; }
     X.ensureAdmin = function () { if (A.enabled && !ui.admLoaded && !ui.admBusy) { ui.admBusy = true; loadAdmin().then(() => { ui.admBusy = false; c.render(); }); } };
     const rl = r => esc(A.roles[r] || r);
     const reload = async () => { ui.admLoaded = false; ui.admBusy = false; await loadAdmin(); c.render(); };

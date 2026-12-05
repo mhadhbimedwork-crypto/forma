@@ -1,8 +1,9 @@
 {
-  "version": "1.53.0",
-  "build": 153,
+  "version": "1.54.0",
+  "build": 154,
   "date": "2026-12-05",
   "notes": [
+    "Corretto un errore per cui, entrando nel profilo di un responsabile dall'amministratore, potevano comparire per qualche istante i clienti di altre palestre: ora le risposte di un altro account vengono scartate e ogni responsabile vede solo i clienti della sua palestra.",
     "Nuovo allenatore, nutrizionista o cliente: dal profilo di un responsabile non compare più nessuna scelta di palestra; se l'amministratore li crea dalla pagina di una palestra, viene proposta solo quella.",
     "Palestre separate: entrando nel profilo di un responsabile non restano più visibili le palestre e gli account dell'amministratore. Ogni responsabile vede solo la sua palestra e i suoi allenatori, e può aggiungere allenatori solo per la sua palestra. Controlli aggiunti anche sul database.",
     "Piani e sezioni: da amministratore puoi assegnare a ogni palestra un piano (mensile, semestrale o annuale, con scadenza e limite di atleti) e attivare o spegnere ogni sezione (scheda, dieta, corpo, progressi, gara, assistente) per tutta la palestra o per un singolo cliente, con un tocco. Il cliente non la vede più entro pochi minuti; i dati restano salvati. I responsabili possono farlo per i propri clienti.",
