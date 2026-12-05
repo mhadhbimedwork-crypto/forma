@@ -30,7 +30,7 @@
 
   const more = {
     bench: ['bench press', 'barbell bench press', 'flat bench press', 'flat bench', 'bp', 'panca'],
-    bench_incl: ['incline bench press', 'incline barbell press', 'incline press', 'incline bench', 'panca inclinata'],
+    bench_incl: ['incline bench press', 'incline barbell press', 'incline press', 'incline bench', 'panca inclinata', 'panca 30 multipower', 'panca 30° multipower', 'panca 30 gradi multipower', 'panca inclinata al multipower', 'panca inclinata multipower'],
     chest_press: ['chest press', 'machine chest press', 'seated chest press', 'chest press macchina', 'pettorali macchina'],
     cable_fly: ['cable fly', 'cable flyes', 'cable crossover', 'cable chest fly', 'crossover', 'croci cavi'],
     ohp: ['overhead press', 'ohp', 'standing press', 'standing overhead press', 'barbell overhead press'],
